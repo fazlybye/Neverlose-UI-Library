@@ -2050,4 +2050,244 @@ function Library:CreateWindow(opts)
 
                 local color = o.Default or Color3.fromRGB(79, 70, 229)
                 local h, sat, val = color:ToHSV()
-    
+                local api, repaint = {}, nil
+
+                local function channels()
+                    return math.floor(color.R * 255 + 0.5), math.floor(color.G * 255 + 0.5),
+                        math.floor(color.B * 255 + 0.5)
+                end
+                local function refresh(silent)
+                    swatch.BackgroundColor3 = color
+                    code.Text = string.format("%02X%02X%02X", channels())
+                    if repaint then repaint() end
+                    if o.Flag then Library.Flags[o.Flag] = color end
+                    if not silent then fire(o.Callback, color) end
+                end
+                local function fromHSV()
+                    color = Color3.fromHSV(h, sat, val)
+                    refresh()
+                end
+                function api:Set(value)
+                    if typeof(value) ~= "Color3" then return end
+                    color = value
+                    h, sat, val = color:ToHSV()
+                    refresh()
+                end
+                function api:Get() return color end
+
+                connect(open.Activated, function()
+                    closePopup()
+                    local s_ = baseScale
+                    local width, height = 232, 236
+                    local rel = open.AbsolutePosition - overlay.AbsolutePosition
+                    local x = math.max(rel.X + open.AbsoluteSize.X - width * s_, 0)
+                    local y = rel.Y + open.AbsoluteSize.Y + 3
+                    if y + height * s_ > overlay.AbsoluteSize.Y then
+                        y = math.max(rel.Y - height * s_ - 3, 0)
+                    end
+                    overlay.Visible = true
+                    local white = Color3.new(1, 1, 1)
+                    local grey = Color3.fromRGB(140, 144, 155)
+                    local card = new("TextButton", {
+                        Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(width, 0), Text = "",
+                        BackgroundColor3 = white, ClipsDescendants = true,
+                    }, layer)
+                    popup = card
+                    corner(card, 8)
+                    new("UIScale", { Scale = s_ }, card)
+                    tween(card, 0.25, { Size = UDim2.fromOffset(width, height) })
+
+                    local square = new("TextButton", {
+                        Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(208, 140), Text = "",
+                    }, card)
+                    corner(square, 6)
+                    local function shade(top, gradientColor, rotation, from, to)
+                        local f = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = gradientColor, ZIndex = top }, square)
+                        corner(f, 6)
+                        new("UIGradient", { Rotation = rotation, Transparency = NumberSequence.new(from, to) }, f)
+                    end
+                    shade(1, white, 0, 0, 1)
+                    shade(2, Color3.new(), 90, 1, 0)
+                    local function ring(parent)
+                        local dot = new("Frame", {
+                            AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), ZIndex = 3,
+                        }, parent)
+                        corner(dot, 8)
+                        new("UIStroke", { Color = white, Thickness = 3 }, dot)
+                        return dot
+                    end
+                    local pick = ring(square)
+
+                    local hue = new("TextButton", {
+                        Position = UDim2.fromOffset(12, 164), Size = UDim2.fromOffset(208, 10), Text = "",
+                        BackgroundColor3 = white,
+                    }, card)
+                    corner(hue, 5)
+                    local keys = {}
+                    for i = 0, 6 do
+                        keys[i + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 1, 1))
+                    end
+                    new("UIGradient", { Color = ColorSequence.new(keys) }, hue)
+                    -- the knob is a sibling so the rainbow gradient does not tint it
+                    local knob = ring(card)
+
+                    local function input(text, left, w)
+                        label(card, text, UDim2.fromOffset(w, 14), UDim2.fromOffset(left, 184),
+                            { TextColor3 = grey, TextSize = 11 })
+                        local b = new("TextBox", {
+                            Position = UDim2.fromOffset(left, 200), Size = UDim2.fromOffset(w, 24),
+                            BackgroundColor3 = white, TextColor3 = Color3.fromRGB(70, 74, 85),
+                            Font = Enum.Font.Gotham, TextSize = 11, ClearTextOnFocus = false, Text = "",
+                        }, card)
+                        corner(b, 5)
+                        new("UIStroke", { Color = Color3.fromRGB(226, 228, 234), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+                        return b
+                    end
+                    local hex = input("Hex", 12, 76)
+                    local rgb = { input("R", 94, 38), input("G", 138, 38), input("B", 182, 38) }
+
+                    repaint = function()
+                        if not card.Parent then return end
+                        square.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                        pick.Position, pick.BackgroundColor3 = UDim2.fromScale(sat, 1 - val), color
+                        knob.Position = UDim2.fromOffset(12 + h * 208, 169)
+                        knob.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                        local red, green, blue = channels()
+                        hex.Text = string.format("#%02X%02X%02X", red, green, blue)
+                        rgb[1].Text, rgb[2].Text, rgb[3].Text = tostring(red), tostring(green), tostring(blue)
+                    end
+                    repaint()
+
+                    local function slide(button, fn)
+                        button.InputBegan:Connect(function(start)
+                            if not isPress(start) then return end
+                            local function move(pos)
+                                local at = Vector2.new(pos.X, pos.Y) - button.AbsolutePosition
+                                local size = button.AbsoluteSize
+                                fn(math.clamp(at.X / size.X, 0, 1), math.clamp(at.Y / size.Y, 0, 1))
+                                fromHSV()
+                            end
+                            startDrag(start, move)
+                            move(start.Position)
+                        end)
+                    end
+                    slide(square, function(px, py) sat, val = px, 1 - py end)
+                    slide(hue, function(px) h = px end)
+                    hex.FocusLost:Connect(function()
+                        local digits = string.match(hex.Text, "^%s*#?(%x%x%x%x%x%x)%s*$")
+                        if not digits then repaint() return end
+                        api:Set(Color3.fromRGB(tonumber(string.sub(digits, 1, 2), 16),
+                            tonumber(string.sub(digits, 3, 4), 16), tonumber(string.sub(digits, 5, 6), 16)))
+                    end)
+                    for i, b in ipairs(rgb) do
+                        b.FocusLost:Connect(function()
+                            local n = tonumber(b.Text)
+                            if not n or n ~= n then repaint() return end
+                            local parts = { channels() }
+                            parts[i] = math.floor(math.clamp(n, 0, 255))
+                            api:Set(Color3.fromRGB(parts[1], parts[2], parts[3]))
+                        end)
+                    end
+                end)
+                refresh(true)
+                register(o.Flag, function() return color end, function(v) api:Set(v) end)
+                return api
+            end
+
+            -- ready-made config saver; its own controls have no Flag, so they are never saved
+            function section:AddConfig()
+                local function clean(text)
+                    local name = string.gsub(text or "", "[^%w _%-]", "")
+                    name = string.match(name, "^%s*(.-)%s*$")
+                    if #name > 0 and #name <= 32 then return name end
+                end
+                local function list_()
+                    local names = {}
+                    if not canSave or not isfolder(FOLDER) then return names end
+                    for _, path in ipairs(listfiles(FOLDER)) do
+                        local name = string.match(path, "([^/\\]+)%.json$")
+                        if name then table.insert(names, name) end
+                    end
+                    table.sort(names)
+                    return names
+                end
+                local nameBox = self:AddTextbox({ Name = "Config name", Placeholder = "my config" })
+                local picker
+                local function button(text, fn)
+                    self:AddButton({ Name = text, Callback = function()
+                        if not canSave then
+                            notify("Configs", "Your executor has no file functions")
+                            return
+                        end
+                        local ok = pcall(fn)
+                        if not ok then notify("Configs", text .. " failed") end
+                    end })
+                end
+                local function chosen()
+                    local name = picker:Get()
+                    if name and isfile(configPath(name)) then return name end
+                    notify("Configs", "Pick a saved config first")
+                end
+                button("Create config", function()
+                    local name = clean(nameBox:Get())
+                    if not name then notify("Configs", "Type a name first") return end
+                    local data = {}
+                    for flag, entry in pairs(registry) do data[flag] = encode(entry.Get()) end
+                    if not isfolder(FOLDER) then makefolder(FOLDER) end
+                    writefile(configPath(name), HttpService:JSONEncode(data))
+                    picker:Refresh(list_())
+                    picker:Set(name)
+                    notify("Configs", "Saved " .. name)
+                end)
+                picker = self:AddDropdown({ Name = "Saved configs", Options = list_() })
+                button("Load config", function()
+                    local name = chosen()
+                    if not name then return end
+                    local data = readConfig(name)
+                    if not data then notify("Configs", name .. " is damaged") return end
+                    for flag, raw in pairs(data) do apply(flag, raw) end
+                    notify("Configs", "Loaded " .. name)
+                end)
+                button("Delete config", function()
+                    local name = chosen()
+                    if not name then return end
+                    delfile(configPath(name))
+                    if isfile(AUTOLOAD) and readfile(AUTOLOAD) == name then delfile(AUTOLOAD) end
+                    picker:Refresh(list_())
+                    notify("Configs", "Deleted " .. name)
+                end)
+                button("Set auto load", function()
+                    local name = chosen()
+                    if not name then return end
+                    writefile(AUTOLOAD, name)
+                    notify("Configs", name .. " will auto load")
+                end)
+                button("Unset auto load", function()
+                    if isfile(AUTOLOAD) then delfile(AUTOLOAD) end
+                    pending = nil
+                    notify("Configs", "Auto load is off")
+                end)
+            end
+
+            table.insert(tab.Sections, section)
+            return section
+        end
+
+        connect(tab.Button.Activated, function() selectTab(tab) end)
+        table.insert(Window.Tabs, tab)
+        if #Window.Tabs == 1 then selectTab(tab) end
+        return tab
+    end
+
+    function Window:Destroy()
+        activeDrag = nil
+        closePopup()
+        for _, c in ipairs(Window.Connections) do c:Disconnect() end
+        table.clear(Window.Connections)
+        gui:Destroy()
+    end
+
+    return Window
+end
+
+return Library
