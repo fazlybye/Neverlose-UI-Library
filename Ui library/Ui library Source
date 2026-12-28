@@ -145,12 +145,18 @@ function Library:CreateWindow(opts)
     local Window = { Connections = {}, Tabs = {}, AfterSearch = {} }
 
     local HttpService = game:GetService("HttpService")
-    local FOLDER = opts.ConfigFolder or "NeverUI"
+    -- each script keeps its configs in its own folder, chosen by ScriptName
+    local scriptName = string.gsub(tostring(opts.ScriptName or ""), "[^%w _%-]", "")
+    scriptName = string.match(scriptName, "^%s*(.-)%s*$")
+    local ROOT = "NeverUI"
+    local FOLDER = ROOT .. "/" .. scriptName
     local AUTOLOAD = FOLDER .. "/autoload.txt"
     local registry, pending = {}, nil
-    local canSave = type(isfile) == "function" and type(writefile) == "function" and type(readfile) == "function"
+    local hasFiles = type(isfile) == "function" and type(writefile) == "function" and type(readfile) == "function"
         and type(listfiles) == "function" and type(delfile) == "function"
         and type(makefolder) == "function" and type(isfolder) == "function"
+    -- no name means no saving, so two scripts can never share configs by accident
+    local canSave = hasFiles and scriptName ~= ""
 
     local function configPath(name)
         return FOLDER .. "/" .. name .. ".json"
@@ -2217,7 +2223,8 @@ function Library:CreateWindow(opts)
                 local function button(text, fn)
                     self:AddButton({ Name = text, Callback = function()
                         if not canSave then
-                            notify("Configs", "Your executor has no file functions")
+                            notify("Configs", hasFiles and "Set ScriptName in CreateWindow to use configs"
+                                or "Your executor has no file functions")
                             return
                         end
                         local ok = pcall(fn)
@@ -2234,6 +2241,7 @@ function Library:CreateWindow(opts)
                     if not name then notify("Configs", "Type a name first") return end
                     local data = {}
                     for flag, entry in pairs(registry) do data[flag] = encode(entry.Get()) end
+                    if not isfolder(ROOT) then makefolder(ROOT) end
                     if not isfolder(FOLDER) then makefolder(FOLDER) end
                     writefile(configPath(name), HttpService:JSONEncode(data))
                     picker:Refresh(list_())
